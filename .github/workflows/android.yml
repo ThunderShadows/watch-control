@@ -49,6 +49,37 @@ jobs:
       - name: Build debug APK
         run: ./gradlew assembleDebug --stacktrace
 
+      - name: Decode release keystore
+        if: startsWith(github.ref, 'refs/tags/v')
+        env:
+          WATCH_COACH_KEYSTORE_BASE64: ${{ secrets.WATCH_COACH_KEYSTORE_BASE64 }}
+          WATCH_COACH_STORE_PASSWORD: ${{ secrets.WATCH_COACH_STORE_PASSWORD }}
+          WATCH_COACH_KEY_ALIAS: ${{ secrets.WATCH_COACH_KEY_ALIAS }}
+          WATCH_COACH_KEY_PASSWORD: ${{ secrets.WATCH_COACH_KEY_PASSWORD }}
+        run: |
+          if [ -n "$WATCH_COACH_KEYSTORE_BASE64" ] && [ -n "$WATCH_COACH_STORE_PASSWORD" ] && [ -n "$WATCH_COACH_KEY_ALIAS" ] && [ -n "$WATCH_COACH_KEY_PASSWORD" ]; then
+            echo "SIGN_RELEASE=true" >> "$GITHUB_ENV"
+          else
+            echo "SIGN_RELEASE=false" >> "$GITHUB_ENV"
+            echo "Release signing secrets are incomplete. The GitHub Release will attach the debug APK."
+          fi
+
+      - name: Build signed release APK
+        if: startsWith(github.ref, 'refs/tags/v') && env.SIGN_RELEASE == 'true'
+        env:
+          WATCH_COACH_KEYSTORE_BASE64: ${{ secrets.WATCH_COACH_KEYSTORE_BASE64 }}
+          WATCH_COACH_STORE_PASSWORD: ${{ secrets.WATCH_COACH_STORE_PASSWORD }}
+          WATCH_COACH_KEY_ALIAS: ${{ secrets.WATCH_COACH_KEY_ALIAS }}
+          WATCH_COACH_KEY_PASSWORD: ${{ secrets.WATCH_COACH_KEY_PASSWORD }}
+        run: ./gradlew assembleRelease --stacktrace
+
+      - name: Name the release APK
+        if: startsWith(github.ref, 'refs/tags/v') && env.SIGN_RELEASE == 'true'
+        run: |
+          VER="${GITHUB_REF_NAME#v}"
+          SRC="$(echo app/build/outputs/apk/release/watch-coach-v*-release.apk)"
+          cp "$SRC" "watch-coach-v${VER}.apk"
+
       - name: Upload debug APK
         uses: actions/upload-artifact@v4
         with:
@@ -56,13 +87,30 @@ jobs:
           path: app/build/outputs/apk/debug/watch-coach-v*-debug.apk
           if-no-files-found: error
 
+      - name: Upload release APK
+        if: startsWith(github.ref, 'refs/tags/v') && env.SIGN_RELEASE == 'true'
+        uses: actions/upload-artifact@v4
+        with:
+          name: watch-coach-release-apk
+          path: watch-coach-v*.apk
+          if-no-files-found: error
+
       - name: Publish GitHub Release
         if: startsWith(github.ref, 'refs/tags/v')
         env:
           GH_TOKEN: ${{ github.token }}
+          SIGN_RELEASE: ${{ env.SIGN_RELEASE }}
         run: |
-          python3 .github/scripts/extract_changelog.py "${GITHUB_REF_NAME#v}" > release-notes.md
+          VER="${GITHUB_REF_NAME#v}"
+          python3 .github/scripts/extract_changelog.py "$VER" > release-notes.md
+          if [ "$SIGN_RELEASE" = "true" ] && [ -f "watch-coach-v${VER}.apk" ]; then
+            ASSET="watch-coach-v${VER}.apk"
+          else
+            echo "" >> release-notes.md
+            echo "Release signing secrets were not set, so this asset is the debug-signed APK." >> release-notes.md
+            ASSET="$(echo app/build/outputs/apk/debug/watch-coach-v*-debug.apk)"
+          fi
           gh release create "$GITHUB_REF_NAME" \
-            app/build/outputs/apk/debug/watch-coach-v*-debug.apk \
-            --title "Watch Coach ${GITHUB_REF_NAME#v}" \
+            "$ASSET" \
+            --title "Watch Coach ${VER}" \
             --notes-file release-notes.md

@@ -1,5 +1,15 @@
 # Changelog
 
+## 0.6.0
+
+- Home-screen widget with today’s steps against the goal, latest heart rate, and last sync time. It refreshes after a sync and opens the app when tapped.
+- Find my watch. Sends Gadgetbridge’s find-bracelet packet `AB 00 00 00 01 02 07 01` on `33F1` and logs any reply. Not yet tried on Everest 2.0 firmware RH363LPCMV009873.
+- Phone notifications on the watch for an allow list (WhatsApp, SMS, calls, and Gmail suggested). Uses Gadgetbridge’s chunked `C5` UTF-16BE message push, plus the call vibration and `C1 04` clear. Unverified on this watch.
+- CSV export of hourly steps and 10-minute heart-rate bins, via the share sheet or the system file picker.
+- Release signing from environment variables or `keystore.properties`, never committed. On a `v*` tag, GitHub Actions attaches `watch-coach-vX.Y.Z.apk` when the signing secrets are set, and the debug APK otherwise.
+- R8/minify stays off so GATT and Room are not shrunk without a hardware check.
+- Clearer back navigation and notification deep links. Sync status, find-phone, and weekly report notifications have their own channels and settings toggles.
+
 ## 0.5.0
 
 - Redesigned the app with a Material 3 colour scheme: dynamic colour on Android 12 and later, and a teal fallback palette for light and dark themes.

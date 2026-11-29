@@ -81,6 +81,7 @@ class WatchSyncViewModel(application: Application) : AndroidViewModel(applicatio
                 _ui.value = _ui.value.copy(message = "Querying the watch…")
                 val snapshot = client.sync()
                 app.watchData.persist(snapshot)
+                com.watchcoach.app.widget.WatchWidgets.refresh(getApplication())
                 app.deviceSettings.save(snapshot.identity.address, snapshot.identity.name)
                 var hcMsg: String? = null
                 if (app.healthRepository.hasWritePermissions()) {
@@ -137,6 +138,7 @@ class WatchSyncViewModel(application: Application) : AndroidViewModel(applicatio
                                 notes = emptyList(),
                             ),
                         )
+                        com.watchcoach.app.widget.WatchWidgets.refresh(getApplication())
                     }
                 }
             } catch (t: Throwable) {

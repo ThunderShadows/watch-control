@@ -40,6 +40,10 @@ class FeatureSettingsRepository(private val context: Context) {
             userMale = prefs[MALE] ?: true,
             celsius = prefs[CELSIUS] ?: true,
             mappings = decodeMappings(prefs[MAPPINGS]),
+            syncStatusNotifications = prefs[SYNC_STATUS] ?: true,
+            findPhoneNotifications = prefs[FIND_PHONE_ALERT] ?: true,
+            watchNotifyEnabled = prefs[WATCH_NOTIFY] ?: false,
+            watchNotifyPackages = decodePackages(prefs[WATCH_PACKAGES]),
         )
     }
 
@@ -71,6 +75,24 @@ class FeatureSettingsRepository(private val context: Context) {
 
     suspend fun markWeeklyReportSent(atMs: Long = System.currentTimeMillis()) {
         context.featureStore.edit { it[WEEKLY_AT] = atMs }
+    }
+
+    suspend fun setSyncStatusNotifications(enabled: Boolean) {
+        context.featureStore.edit { it[SYNC_STATUS] = enabled }
+    }
+
+    suspend fun setFindPhoneNotifications(enabled: Boolean) {
+        context.featureStore.edit { it[FIND_PHONE_ALERT] = enabled }
+    }
+
+    suspend fun setWatchNotifyEnabled(enabled: Boolean) {
+        context.featureStore.edit { it[WATCH_NOTIFY] = enabled }
+    }
+
+    suspend fun setWatchNotifyPackages(packages: Set<String>) {
+        context.featureStore.edit {
+            it[WATCH_PACKAGES] = packages.map { pkg -> pkg.trim() }.filter { pkg -> pkg.isNotEmpty() }.distinct().joinToString(",")
+        }
     }
 
     suspend fun setAge(age: Int) {
@@ -147,6 +169,11 @@ class FeatureSettingsRepository(private val context: Context) {
         }.getOrElse { GestureMapping.defaults() }
     }
 
+    private fun decodePackages(raw: String?): Set<String> {
+        if (raw.isNullOrBlank()) return emptySet()
+        return raw.split(',').map { it.trim() }.filter { it.isNotEmpty() }.toSet()
+    }
+
     private companion object {
         val BG_SYNC = booleanPreferencesKey("bg_sync")
         val BG_SYNC_AT = longPreferencesKey("bg_sync_at")
@@ -165,5 +192,9 @@ class FeatureSettingsRepository(private val context: Context) {
         val MALE = booleanPreferencesKey("user_male")
         val CELSIUS = booleanPreferencesKey("celsius")
         val MAPPINGS = stringPreferencesKey("gesture_mappings")
+        val SYNC_STATUS = booleanPreferencesKey("sync_status_notifications")
+        val FIND_PHONE_ALERT = booleanPreferencesKey("find_phone_notifications")
+        val WATCH_NOTIFY = booleanPreferencesKey("watch_notify_enabled")
+        val WATCH_PACKAGES = stringPreferencesKey("watch_notify_packages")
     }
 }

@@ -2,7 +2,7 @@
 
 Watch Coach is an Android companion for the **Crossbeats Everest 2.0** (and similar GloryFit / UTE watches). The watch runs a closed Realtek RTOS with no official SDK, so the app lives on the phone and talks to the watch directly over Bluetooth LE.
 
-Version **0.5.0** (`versionCode` 5). `minSdk` 26, `compileSdk` / `targetSdk` 36, application id `com.watchcoach.app`. The debug build uses `com.watchcoach.app.debug`.
+Version **0.6.0** (`versionCode` 6). `minSdk` 26, `compileSdk` / `targetSdk` 36, application id `com.watchcoach.app`. The debug build uses `com.watchcoach.app.debug`.
 
 Tested on a **OnePlus Nord 2T**. The sample watch address used during development is `78:02:B7:55:68:40`.
 
@@ -22,12 +22,18 @@ CB SmartFit often cannot sync this watch to Health Connect. Watch Coach connects
 - **Laptop companion.** `desktop/watch_coach_companion.py` presses keys and moves the mouse on the same Wi-Fi network.
 - **Phone-sensor air mouse.** A fallback that tilts the *phone*. The watch does not stream raw motion.
 - **Raise-to-wake.** Turns the watch display’s raise-to-wake bit on or off. That write replaces the whole user-profile packet.
+- **Home widget.** Today’s steps against the goal, latest heart rate, and last sync. Tap it to open the app. It refreshes after each sync.
+- **Find my watch.** Dashboard button. Sends Gadgetbridge’s find-bracelet command and logs the reply. Unverified on this Everest 2.0.
+- **Notifications on the watch.** Settings → Notifications on the watch. An allow list (WhatsApp, SMS, calls, Gmail suggested) is forwarded with Gadgetbridge’s `C5` message push. Incoming calls also send the call-vibration packet and a clear when the call notification goes away. Unverified on this watch.
+- **CSV export.** Settings → Export steps and heart rate. Hourly steps and 10-minute heart-rate bins, shared or saved.
 
 Health Connect read (and optional write) is still there, including the permissions-rationale screen Health Connect requires. Inactivity and elevated-resting-heart-rate notifications are configured under Settings.
 
 ## Install the APK
 
-The debug APK is signed with the Android debug key. The file name includes the version, for example `watch-coach-v0.5.0-debug.apk`.
+The debug APK is signed with the Android debug key. The file name includes the version, for example `watch-coach-v0.6.0-debug.apk`.
+
+A signed release APK is `watch-coach-v0.6.0.apk` (application id `com.watchcoach.app`, no `.debug` suffix). R8/minify is **off**: shrinking was not verified against GATT callbacks or Room on the Everest 2.0, so a release build is not minified.
 
 1. On the phone: **Settings → About device**, tap **Build number** seven times, then **Developer options → USB debugging**.
 2. Connect a data cable and accept the RSA prompt.
@@ -35,14 +41,14 @@ The debug APK is signed with the Android debug key. The file name includes the v
 
 ```bash
 adb devices
-adb install -r watch-coach-v0.5.0-debug.apk
+adb install -r watch-coach-v0.6.0-debug.apk
 ```
 
 If `adb` does not see the Nord 2T, try another cable, set **Default USB configuration → File transfer**, or run `adb kill-server && adb start-server`.
 
 Before the first sync, force-stop **CB SmartFit** (Settings → Apps → CB SmartFit → Force stop) and leave it stopped. The watch accepts one BLE connection.
 
-GitHub Releases (see below) attach this same debug APK. You can also build it yourself; the file lands at `app/build/outputs/apk/debug/watch-coach-v0.5.0-debug.apk`.
+GitHub Releases (see below) attach the APK. A local debug build lands at `app/build/outputs/apk/debug/watch-coach-v0.6.0-debug.apk`.
 
 ## Build
 
@@ -79,7 +85,7 @@ Phone-sensor air mouse is on the Gesture lab screen and uses the address saved i
 
 Bottom navigation:
 
-- **Dashboard** — connection and battery, today’s steps against the step goal, latest and resting heart rate, last sync, and Sync.
+- **Dashboard** — connection and battery, today’s steps against the step goal, latest and resting heart rate, last sync, Sync, and Find my watch.
 - **Insights** — trends, heatmap, zones, and the weekly report.
 - **Gestures** — listen, map `D1`/`C4` events, and the phone-sensor air mouse.
 - **Settings** — alerts and hourly sync, permissions, battery optimisation, age, companion IP and token, raise-to-wake, and Advanced.
@@ -90,6 +96,7 @@ Bottom navigation:
 
 - **Sleep sync is unverified** on this Everest 2.0. The app still requests it. The summary says “none / unsupported” when the watch does not answer with stages.
 - **The watch sends no raw motion and no wrist-raise event.** Gesture lab only reacts to the documented `D1` and `C4` packets. Anything else is logged as unknown. Air mouse uses the phone.
+- **Find my watch and notification push are unverified on firmware RH363LPCMV009873.** The bytes are Gadgetbridge’s classic GloryFit commands (`AB 00 00 00 01 02 07 01` to ring the watch; `C5` chunks plus `C5 FD` for messages; `AB 00 00 00 01 0A 02 01` and `C1 04` for calls). The raw reply is in the log. Confirm on the watch before relying on them.
 - **Raise-to-wake rewrites the whole user-profile packet** (Gadgetbridge’s 19-byte `A9`: height, weight, timeout, step goal, heart-rate alerts, age, gender, units, and the raise-to-wake byte). It is not a dedicated command. Confirm the values in Settings before sending it.
 - There is no official Everest 2.0 SDK, so watch faces and firmware updates stay in CB SmartFit.
 - Distance and calories from a BLE sync are phone-side estimates (`km ≈ steps × height_cm × 0.418 / 100000` with the saved height, default 170 cm; kcal ≈ steps × 70 × 0.0005). Classic `B2` bytes 8–17 are walk/run counts, not distance or calories.
@@ -101,11 +108,23 @@ Bottom navigation:
 
 ## Cut a release
 
-The debug APK is enough for now. GitHub Actions builds it on every push and pull request. Pushing a tag `v*` (for example `v0.5.0`) builds that same APK and publishes a GitHub Release. The release notes are the matching `CHANGELOG.md` section, and the versioned APK is attached.
+GitHub Actions builds the debug APK on every push and pull request. Pushing a tag `v*` (for example `v0.6.0`) also tries to build a signed release and publishes a GitHub Release. The notes are the matching `CHANGELOG.md` section.
+
+Release signing is read from the environment, Gradle properties, or a gitignored `keystore.properties`. Nothing secret is committed. Set either `WATCH_COACH_KEYSTORE_FILE` or `WATCH_COACH_KEYSTORE_BASE64`, plus:
+
+| Name | Meaning |
+|---|---|
+| `WATCH_COACH_KEYSTORE_FILE` | Path to the `.jks` / `.keystore` (local builds) |
+| `WATCH_COACH_KEYSTORE_BASE64` | Same keystore, base64 (GitHub Actions secret) |
+| `WATCH_COACH_STORE_PASSWORD` | Keystore password |
+| `WATCH_COACH_KEY_ALIAS` | Key alias |
+| `WATCH_COACH_KEY_PASSWORD` | Key password |
+
+On a `v*` tag the workflow reads these **repository secrets** (same names): `WATCH_COACH_KEYSTORE_BASE64`, `WATCH_COACH_STORE_PASSWORD`, `WATCH_COACH_KEY_ALIAS`, `WATCH_COACH_KEY_PASSWORD`. If all four are set it attaches `watch-coach-vX.Y.Z.apk`. If any are missing it attaches the debug APK and says so in the release notes.
 
 To publish a version:
 
-1. In `app/build.gradle.kts`, bump `versionCode` and `appVersionName`. The APK name follows `appVersionName` (`watch-coach-v0.5.0-debug.apk`).
+1. In `app/build.gradle.kts`, bump `versionCode` and `appVersionName`. The debug APK name follows `appVersionName` (`watch-coach-v0.6.0-debug.apk`). The signed release asset is renamed to `watch-coach-vX.Y.Z.apk`.
 2. Add a `## x.y.z` section at the top of `CHANGELOG.md`. The heading must match `appVersionName` (no `v`).
 3. Merge that commit to `main`.
 4. Tag the merge commit and push the tag:
@@ -113,13 +132,13 @@ To publish a version:
 ```bash
 git checkout main
 git pull
-git tag v0.5.0
-git push origin v0.5.0
+git tag v0.6.0
+git push origin v0.6.0
 ```
 
 The tag name is `v` plus `versionName`. Open the Actions run, then the Release, and install the attached APK.
 
-For **0.5.0** specifically: merge the pull request, then tag `v0.5.0` on `main` and push that tag. Do not create the release by hand; the workflow attaches the APK and the changelog section.
+For **0.6.0**: merge the pull request, add the four signing secrets if you want a release-signed APK, then tag `v0.6.0` on `main` and push that tag. Do not create the release by hand.
 
 ## Project layout
 

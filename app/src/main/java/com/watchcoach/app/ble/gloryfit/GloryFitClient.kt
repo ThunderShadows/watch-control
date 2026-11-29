@@ -3,10 +3,12 @@
  * Handshake and fetch command sequence follow Gadgetbridge GloryFitSupport
  * (AGPL-3.0) plus the UTE write-to-0x34F1 variant from issue #5505.
  *
- * Writes are limited to: CCCD enables, MTU request, time-sync (A3), and
+ * Sync writes are unchanged: CCCD enables, MTU request, time-sync (A3), and
  * read/query commands (A1, A2, B2 FA, F7 FA, 31 01, UTE EB 02 FA / EC FA
- * fallbacks, and optional live HR D6 02 + E5 11 / E5 00). No firmware,
- * factory reset, settings, or watch-face commands.
+ * fallbacks, and optional live HR D6 02 + E5 11 / E5 00).
+ * Separate, queued operations (same GATT link, [operationMutex]) may also
+ * send find-watch (AB) and notification push (C5) from Gadgetbridge.
+ * No firmware, factory reset, or watch-face commands.
  */
 package com.watchcoach.app.ble.gloryfit
 
@@ -54,6 +56,8 @@ class GloryFitClient(
     private val adapter = (context.getSystemService(Context.BLUETOOTH_SERVICE) as? BluetoothManager)?.adapter
 
     private val queueMutex = Mutex()
+    /** One multi-write operation at a time (sync, live HR, find-watch, notifications). */
+    private val operationMutex = Mutex()
     private var gatt: BluetoothGatt? = null
     private var connectAck: CompletableDeferred<Boolean>? = null
     private var discoverAck: CompletableDeferred<Boolean>? = null
@@ -143,7 +147,9 @@ class GloryFitClient(
      * E5 00, so we do *not* send a stop at the end of a normal sync — only
      * after a user-started live-HR session that we ourselves opened with E5 11.
      */
-    suspend fun sync(): SyncSnapshot {
+    suspend fun sync(): SyncSnapshot = operationMutex.withLock { syncLocked() }
+
+    private suspend fun syncLocked(): SyncSnapshot {
         check(_state.value == ClientState.Ready || _state.value == ClientState.Syncing) {
             "Not connected"
         }
@@ -304,7 +310,10 @@ class GloryFitClient(
      * Optional, user-triggered live HR. Sends D6 02, waits 1.5s, E5 11,
      * collects for [durationMs], then E5 00. Not part of automatic sync.
      */
-    suspend fun readLiveHeartRate(durationMs: Long = 20_000): List<HeartRateSample> {
+    suspend fun readLiveHeartRate(durationMs: Long = 20_000): List<HeartRateSample> =
+        operationMutex.withLock { readLiveHeartRateLocked(durationMs) }
+
+    private suspend fun readLiveHeartRateLocked(durationMs: Long = 20_000): List<HeartRateSample> {
         check(_state.value == ClientState.Ready) { "Not connected" }
         _state.value = ClientState.Syncing
         val cmdWrite = pickWriteChar(preferCmd = true)
@@ -369,6 +378,24 @@ class GloryFitClient(
         age: Int,
         male: Boolean,
         celsius: Boolean,
+    ) = operationMutex.withLock {
+        writeUserInfoLocked(
+            heightCm, weightKg, screenTimeoutSec, stepsGoal,
+            raiseHandToWake, hrAlertHigh, hrAlertLow, age, male, celsius,
+        )
+    }
+
+    private suspend fun writeUserInfoLocked(
+        heightCm: Int,
+        weightKg: Int,
+        screenTimeoutSec: Int,
+        stepsGoal: Int,
+        raiseHandToWake: Boolean,
+        hrAlertHigh: Int?,
+        hrAlertLow: Int?,
+        age: Int,
+        male: Boolean,
+        celsius: Boolean,
     ) {
         check(_state.value == ClientState.Ready || _state.value == ClientState.Syncing) { "Not connected" }
         val payload = GloryFitProtocol.userInfo(
@@ -385,6 +412,123 @@ class GloryFitClient(
             3_000,
             mutableListOf(),
         )
+    }
+
+    /**
+     * Connects if needed, then sends Gadgetbridge’s find-bracelet packet.
+     * Any `AB` reply is logged. Does not change the sync command sequence.
+     */
+    suspend fun findWatch(address: String, name: String?): Result<String> = withContext(Dispatchers.Main) {
+        operationMutex.withLock {
+            val connected = ensureConnected(address, name)
+            if (connected.isFailure) {
+                return@withLock Result.failure(connected.exceptionOrNull() ?: IllegalStateException("Connect failed"))
+            }
+            val replies = mutableListOf<String>()
+            val listener: (UUID, ByteArray) -> Unit = { uuid, value ->
+                if (value.isNotEmpty() && value[0] == GloryFitProtocol.CMD_VIBRATE) {
+                    val hex = value.toHex()
+                    replies += hex
+                    log.rx(GloryFitProtocol.shortName(uuid), value, "find-watch reply $hex")
+                }
+            }
+            notifyListeners += listener
+            try {
+                writeCommand(
+                    pickWriteChar(preferCmd = true),
+                    GloryFitProtocol.findWatch(),
+                    "find watch AB 00 00 00 01 02 07 01 (Gadgetbridge; unverified on Everest 2.0)",
+                )
+                withTimeoutOrNull(2_500) {
+                    while (replies.isEmpty()) delay(40)
+                }
+            } finally {
+                notifyListeners.remove(listener)
+            }
+            val summary = if (replies.isEmpty()) {
+                "Command sent. No AB reply in 2.5s — check the raw log."
+            } else {
+                "Watch replied: ${replies.joinToString()}"
+            }
+            log.info("Find watch: $summary")
+            Result.success(summary)
+        }
+    }
+
+    /**
+     * GloryFit C5 notification push, queued behind sync / live HR / find-watch.
+     * [incomingCall] also sends the Gadgetbridge call-vibration packet.
+     */
+    suspend fun pushNotification(
+        address: String,
+        name: String?,
+        text: String,
+        type: Int,
+        incomingCall: Boolean,
+    ): Result<String> = withContext(Dispatchers.Main) {
+        operationMutex.withLock {
+            val connected = ensureConnected(address, name)
+            if (connected.isFailure) {
+                return@withLock Result.failure(connected.exceptionOrNull() ?: IllegalStateException("Connect failed"))
+            }
+            val replies = mutableListOf<String>()
+            val listener: (UUID, ByteArray) -> Unit = { uuid, value ->
+                if (value.isNotEmpty() && (value[0] == GloryFitProtocol.CMD_NOTIFICATION || value[0] == GloryFitProtocol.CMD_VIBRATE)) {
+                    val hex = value.toHex()
+                    replies += hex
+                    log.rx(GloryFitProtocol.shortName(uuid), value, "notification reply $hex")
+                }
+            }
+            notifyListeners += listener
+            try {
+                val chunks = GloryFitProtocol.notificationChunks(text, type)
+                val write = pickWriteChar(preferCmd = true)
+                chunks.forEachIndexed { i, chunk ->
+                    writeCommand(write, chunk, "C5 notification chunk $i/${chunks.size} type=$type")
+                }
+                if (incomingCall) {
+                    writeCommand(write, GloryFitProtocol.callVibration(), "call vibration AB 00 00 00 01 0A 02 01")
+                }
+                withTimeoutOrNull(1_500) {
+                    while (replies.isEmpty()) delay(40)
+                }
+            } finally {
+                notifyListeners.remove(listener)
+            }
+            val summary = if (replies.isEmpty()) "Notification sent. No C5 reply in 1.5s." else "Replies: ${replies.joinToString()}"
+            log.info("Watch notification: $summary")
+            Result.success(summary)
+        }
+    }
+
+    suspend fun endCallAlert(address: String, name: String?): Result<Unit> = withContext(Dispatchers.Main) {
+        operationMutex.withLock {
+            val connected = ensureConnected(address, name)
+            if (connected.isFailure) {
+                return@withLock Result.failure(connected.exceptionOrNull() ?: IllegalStateException("Connect failed"))
+            }
+            writeCommand(
+                pickWriteChar(preferCmd = true),
+                GloryFitProtocol.callEnded(),
+                "call end C1 04 (Gadgetbridge; unverified on Everest 2.0)",
+            )
+            Result.success(Unit)
+        }
+    }
+
+    private suspend fun ensureConnected(address: String, name: String?): Result<Unit> {
+        val current = _state.value
+        if (current == ClientState.Ready || current == ClientState.Syncing) return Result.success(Unit)
+        if (current == ClientState.Connecting || current == ClientState.Discovering) {
+            val ready = withTimeoutOrNull(20_000) {
+                while (_state.value == ClientState.Connecting || _state.value == ClientState.Discovering) {
+                    delay(50)
+                }
+                _state.value == ClientState.Ready || _state.value == ClientState.Syncing
+            } == true
+            return if (ready) Result.success(Unit) else Result.failure(IllegalStateException("The watch did not finish connecting"))
+        }
+        return connect(address, name)
     }
 
     @SuppressLint("MissingPermission")

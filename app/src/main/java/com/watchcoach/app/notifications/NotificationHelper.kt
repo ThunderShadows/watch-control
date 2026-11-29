@@ -131,7 +131,7 @@ object NotificationHelper {
         ensureChannels(context)
         val open = Intent(context, MainActivity::class.java).apply {
             flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP
-            putExtra("open", "gestures")
+            putExtra(MainActivity.EXTRA_OPEN, "gestures")
         }
         val pending = PendingIntent.getActivity(
             context, ID_EVENTS_FOREGROUND, open,
@@ -178,6 +178,7 @@ object NotificationHelper {
         ensureChannels(context)
         val open = Intent(context, MainActivity::class.java).apply {
             flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP
+            putExtra(MainActivity.EXTRA_OPEN, routeFor(id))
         }
         val pending = PendingIntent.getActivity(
             context,
@@ -200,5 +201,12 @@ object NotificationHelper {
         } catch (_: SecurityException) {
             // POST_NOTIFICATIONS can be revoked between the check and this call.
         }
+    }
+
+    private fun routeFor(id: Int): String = when (id) {
+        ID_WEEKLY -> "insights"
+        ID_FIND_PHONE, ID_EVENTS_FOREGROUND -> "gestures"
+        ID_SYNC_RESULT -> "dashboard"
+        else -> "dashboard"
     }
 }

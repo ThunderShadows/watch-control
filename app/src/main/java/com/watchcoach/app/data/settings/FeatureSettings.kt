@@ -21,6 +21,10 @@ data class FeatureSettings(
     val userMale: Boolean = true,
     val celsius: Boolean = true,
     val mappings: List<GestureMapping> = GestureMapping.defaults(),
+    val syncStatusNotifications: Boolean = true,
+    val findPhoneNotifications: Boolean = true,
+    val watchNotifyEnabled: Boolean = false,
+    val watchNotifyPackages: Set<String> = emptySet(),
 )
 
 data class GestureMapping(

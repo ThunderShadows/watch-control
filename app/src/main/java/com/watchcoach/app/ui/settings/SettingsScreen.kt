@@ -73,6 +73,8 @@ import kotlin.math.roundToInt
 fun SettingsScreen(
     onOpenScanner: () -> Unit,
     onOpenLog: () -> Unit,
+    onOpenWatchNotifications: () -> Unit,
+    onOpenExport: () -> Unit,
     alertsViewModel: AlertsViewModel = activityViewModel(),
     gestureViewModel: GestureLabViewModel = activityViewModel(),
     dashboardViewModel: DashboardViewModel = activityViewModel(),
@@ -334,6 +336,53 @@ fun SettingsScreen(
                     ) { Text("Disable raise-to-wake") }
                 }
             }
+
+            SectionLabel(
+                title = "Phone notifications",
+                subtitle = "These are the alerts Watch Coach posts on this phone.",
+            )
+            Card(modifier = Modifier.fillMaxWidth()) {
+                Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    NotifyToggle(
+                        title = "Sync status",
+                        body = "A short note when a background sync finishes or fails. The ongoing “syncing” notice is required by Android while Bluetooth is in use.",
+                        checked = features.syncStatusNotifications,
+                        onChecked = alertsViewModel::setSyncStatusNotifications,
+                    )
+                    NotifyToggle(
+                        title = "Find phone",
+                        body = "Shown when the watch asks the phone to ring. The phone still rings if this is off.",
+                        checked = features.findPhoneNotifications,
+                        onChecked = alertsViewModel::setFindPhoneNotifications,
+                    )
+                    Text(
+                        "Weekly report uses the switch in Alerts & sync. You can also mute any channel in system settings.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                    OutlinedButton(
+                        onClick = {
+                            val intent = Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS)
+                                .putExtra(Settings.EXTRA_APP_PACKAGE, context.packageName)
+                            context.startActivity(intent)
+                        },
+                        modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp),
+                    ) { Text("Notification channel settings") }
+                }
+            }
+
+            SectionLabel(
+                title = "On the watch",
+                subtitle = "Forward phone notifications, and export stored history.",
+            )
+            Button(
+                onClick = onOpenWatchNotifications,
+                modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp),
+            ) { Text("Notifications on the watch") }
+            OutlinedButton(
+                onClick = onOpenExport,
+                modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp),
+            ) { Text("Export steps and heart rate") }
 
             SectionLabel(
                 title = "Advanced",
@@ -674,6 +723,29 @@ private fun UserInfoFields(
         },
         modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp),
     ) { Text("Save profile defaults") }
+}
+
+@Composable
+private fun NotifyToggle(
+    title: String,
+    body: String,
+    checked: Boolean,
+    onChecked: (Boolean) -> Unit,
+) {
+    Row(
+        Modifier.fillMaxWidth().heightIn(min = 48.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+            Text(title, style = MaterialTheme.typography.titleMedium)
+            Text(body, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        }
+        Switch(
+            checked = checked,
+            onCheckedChange = onChecked,
+            modifier = Modifier.semantics { contentDescription = title },
+        )
+    }
 }
 
 private fun hourLabel(hour: Int): String {

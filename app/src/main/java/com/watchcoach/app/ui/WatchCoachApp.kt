@@ -23,6 +23,7 @@ import androidx.navigation.compose.currentBackStackEntryAsState
 import androidx.navigation.compose.rememberNavController
 import com.watchcoach.app.ui.ble.BleScannerScreen
 import com.watchcoach.app.ui.dashboard.DashboardScreen
+import com.watchcoach.app.ui.export.ExportScreen
 import com.watchcoach.app.ui.gestures.GestureLabScreen
 import com.watchcoach.app.ui.insights.InsightsScreen
 import com.watchcoach.app.ui.insights.WeeklyReportScreen
@@ -40,14 +41,19 @@ private val tabs = listOf(
 )
 
 @Composable
-fun WatchCoachApp() {
+fun WatchCoachApp(openRoute: String? = null, onRouteConsumed: () -> Unit = {}) {
     val navController = rememberNavController()
+    androidx.compose.runtime.LaunchedEffect(openRoute) {
+        val route = openRoute?.takeIf { it.isNotBlank() && it != "dashboard" } ?: return@LaunchedEffect
+        navController.navigate(route) { launchSingleTop = true }
+        onRouteConsumed()
+    }
     val backStack by navController.currentBackStackEntryAsState()
     val current = backStack?.destination?.route
     val selectedTab = when (current) {
         "insights", "weekly" -> "insights"
         "gestures" -> "gestures"
-        "settings", "ble", "log" -> "settings"
+        "settings", "ble", "log", "watch-notifications", "export" -> "settings"
         else -> "dashboard"
     }
 
@@ -73,6 +79,14 @@ fun WatchCoachApp() {
             composable("dashboard") {
                 DashboardScreen(onOpenSyncDetails = { navController.navigate("sync") })
             }
+            composable("export") {
+                ExportScreen(onBack = { navController.popBackStack() })
+            }
+            composable("watch-notifications") {
+                com.watchcoach.app.ui.settings.WatchNotificationsScreen(
+                    onBack = { navController.popBackStack() },
+                )
+            }
             composable("insights") {
                 InsightsScreen(onOpenWeekly = { navController.navigate("weekly") })
             }
@@ -81,6 +95,8 @@ fun WatchCoachApp() {
                 SettingsScreen(
                     onOpenScanner = { navController.navigate("ble") },
                     onOpenLog = { navController.navigate("log") },
+                    onOpenWatchNotifications = { navController.navigate("watch-notifications") },
+                    onOpenExport = { navController.navigate("export") },
                 )
             }
             composable("weekly") {

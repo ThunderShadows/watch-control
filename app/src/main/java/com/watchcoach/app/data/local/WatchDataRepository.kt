@@ -13,11 +13,45 @@ import java.time.Instant
 import java.time.LocalDate
 import java.time.ZoneId
 
+data class WidgetSnapshot(
+    val todaySteps: Long,
+    val goal: Int,
+    val latestHr: Int?,
+    val lastSyncEpochMs: Long,
+)
+
 class WatchDataRepository(private val dao: WatchDao) {
 
     val meta: Flow<SyncMetaEntity?> = dao.observeMeta()
 
     suspend fun latestMeta(): SyncMetaEntity? = dao.meta()
+
+    suspend fun widgetSnapshot(goal: Int, zone: ZoneId = ZoneId.systemDefault()): WidgetSnapshot {
+        val today = LocalDate.now(zone)
+        val start = today.atStartOfDay(zone).toInstant().toEpochMilli()
+        val end = today.plusDays(1).atStartOfDay(zone).toInstant().toEpochMilli()
+        val steps = dao.sumSteps(start, end)
+        val hr = dao.latestHeartRate()
+        val meta = dao.meta()
+        return WidgetSnapshot(
+            todaySteps = steps,
+            goal = goal,
+            latestHr = hr?.bpm,
+            lastSyncEpochMs = meta?.lastSyncEpochMs ?: 0L,
+        )
+    }
+
+    suspend fun stepsBetween(from: LocalDate, toExclusive: LocalDate, zone: ZoneId = ZoneId.systemDefault()) =
+        dao.stepsBetween(
+            from.atStartOfDay(zone).toInstant().toEpochMilli(),
+            toExclusive.atStartOfDay(zone).toInstant().toEpochMilli(),
+        )
+
+    suspend fun heartRatesBetween(from: LocalDate, toExclusive: LocalDate, zone: ZoneId = ZoneId.systemDefault()) =
+        dao.heartRatesBetween(
+            from.atStartOfDay(zone).toInstant().toEpochMilli(),
+            toExclusive.atStartOfDay(zone).toInstant().toEpochMilli(),
+        )
 
     suspend fun persist(snapshot: SyncSnapshot) {
         val now = System.currentTimeMillis()

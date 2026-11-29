@@ -54,6 +54,6 @@ class WatchCoachApplication : Application() {
             WatchBackgroundSyncWorker.schedule(this@WatchCoachApplication, features.backgroundSyncEnabled)
             WeeklyReportWorker.schedule(this@WatchCoachApplication, features.weeklyReportEnabled)
         }
-        packetLogger.info("Watch Coach 0.4 started")
+        packetLogger.info("Watch Coach 0.6 started")
     }
 }

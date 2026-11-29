@@ -122,13 +122,15 @@ class GestureActionDispatcher(
     }
 
     private suspend fun findPhone(start: Boolean): String = withContext(Dispatchers.Main) {
+        val alertsOn = (context.applicationContext as? com.watchcoach.app.WatchCoachApplication)
+            ?.featureSettings?.current()?.findPhoneNotifications ?: true
         if (!start) {
             findPhonePlayer?.runCatching { stop(); release() }
             findPhonePlayer = null
-            NotificationHelper.postFindPhone(context, false)
+            if (alertsOn) NotificationHelper.postFindPhone(context, false)
             return@withContext "Find phone stopped"
         }
-        NotificationHelper.postFindPhone(context, true)
+        if (alertsOn) NotificationHelper.postFindPhone(context, true)
         vibrate()
         if (findPhonePlayer == null) {
             val uri: Uri = RingtoneManager.getDefaultUri(RingtoneManager.TYPE_ALARM)

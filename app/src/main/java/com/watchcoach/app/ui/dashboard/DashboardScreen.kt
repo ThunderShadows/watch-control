@@ -242,6 +242,8 @@ fun DashboardScreen(
                 }
             }
 
+            FindWatchCard()
+
             ui.error?.let { message ->
                 ErrorState(
                     title = "Sync didn’t finish",

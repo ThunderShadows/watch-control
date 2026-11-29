@@ -66,4 +66,20 @@ class AlertsViewModel(application: Application) : AndroidViewModel(application) 
     fun setAge(age: Int) = viewModelScope.launch {
         app.featureSettings.setAge(age)
     }
+
+    fun setSyncStatusNotifications(enabled: Boolean) = viewModelScope.launch {
+        app.featureSettings.setSyncStatusNotifications(enabled)
+    }
+
+    fun setFindPhoneNotifications(enabled: Boolean) = viewModelScope.launch {
+        app.featureSettings.setFindPhoneNotifications(enabled)
+    }
+
+    fun setWatchNotifyEnabled(enabled: Boolean) = viewModelScope.launch {
+        app.featureSettings.setWatchNotifyEnabled(enabled)
+    }
+
+    fun setWatchNotifyPackages(packages: Set<String>) = viewModelScope.launch {
+        app.featureSettings.setWatchNotifyPackages(packages)
+    }
 }

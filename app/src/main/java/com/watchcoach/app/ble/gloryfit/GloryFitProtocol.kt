@@ -60,6 +60,23 @@ object GloryFitProtocol {
     // Raise-to-wake is byte 10 of the 19-byte A9 user-info packet (not a dedicated opcode).
     const val CMD_USER_INFO: Byte = 0xA9.toByte()
 
+    /** Gadgetbridge GloryFitSupport.onFindDevice — “find bracelet” vibration. */
+    const val CMD_VIBRATE: Byte = 0xAB.toByte()
+
+    /** Gadgetbridge sendNotification — chunked UTF-16BE text on 33F1. */
+    const val CMD_NOTIFICATION: Byte = 0xC5.toByte()
+    const val NOTIFICATION_END: Byte = 0xFD.toByte()
+
+    /** Gadgetbridge onSetCallState end: C1 04. */
+    const val CMD_CALL_STATUS: Byte = 0xC1.toByte()
+    const val CALL_END: Byte = 0x04
+
+    const val NOTIFY_CALL: Int = 0
+    const val NOTIFY_SMS: Int = 3
+    const val NOTIFY_UNKNOWN: Int = 4
+    const val NOTIFY_WHATSAPP: Int = 7
+    const val NOTIFY_EMAIL: Int = 19
+
     const val FETCH_START: Byte = 0xFA.toByte()
     const val FETCH_END: Byte = 0xFD.toByte()
     const val SLEEP_INFO_DATE: Byte = 0x01
@@ -108,6 +125,61 @@ object GloryFitProtocol {
     fun hrModeDynamic(): ByteArray = byteArrayOf(CMD_HR_MODE, HR_MODE_DYNAMIC)
     fun liveHrStart(): ByteArray = byteArrayOf(CMD_LIVE_HR, LIVE_HR_START)
     fun liveHrStop(): ByteArray = byteArrayOf(CMD_LIVE_HR, LIVE_HR_STOP)
+
+    /**
+     * Gadgetbridge GloryFitSupport.onFindDevice / dissector “find bracelet”:
+     * `AB 00 00 00 01 02 07 01` written to 33F1. The watch replies `AB 00` on
+     * other GloryFit models. Not yet confirmed on Everest 2.0 firmware
+     * RH363LPCMV009873.
+     */
+    fun findWatch(): ByteArray = byteArrayOf(
+        CMD_VIBRATE, 0x00, 0x00, 0x00, 0x01, 0x02, 0x07, 0x01,
+    )
+
+    /** Incoming-call vibration from Gadgetbridge onSetCallState. */
+    fun callVibration(): ByteArray = byteArrayOf(
+        CMD_VIBRATE, 0x00, 0x00, 0x00, 0x01, 0x0A, 0x02, 0x01,
+    )
+
+    fun callEnded(): ByteArray = byteArrayOf(CMD_CALL_STATUS, CALL_END)
+
+    /**
+     * Gadgetbridge sendNotification: UTF-16BE, truncated to 240 bytes, split
+     * into 20-byte writes. First chunk is `C5 <idx> <type> <totalSize> <text>`.
+     * Later chunks are `C5 <idx> <text>`. The sequence ends with `C5 FD`.
+     */
+    fun notificationChunks(content: String, type: Int): List<ByteArray> {
+        val text = truncateUtf16Be(content.ifBlank { "?" }, 240)
+        val chunks = mutableListOf<ByteArray>()
+        var offset = 0
+        var index = 0
+        while (offset < text.size && index < 40) {
+            val buf = ByteBuffer.allocate(20).order(ByteOrder.BIG_ENDIAN)
+            buf.put(CMD_NOTIFICATION)
+            buf.put(index.toByte())
+            if (index == 0) {
+                buf.put(type.coerceIn(0, 25).toByte())
+                buf.put(text.size.toByte())
+            }
+            val room = buf.remaining()
+            var take = minOf(room, text.size - offset)
+            if (take % 2 != 0) take -= 1
+            if (take <= 0) break
+            buf.put(text, offset, take)
+            chunks += buf.array().copyOf(buf.position())
+            offset += take
+            index++
+        }
+        chunks += byteArrayOf(CMD_NOTIFICATION, NOTIFICATION_END)
+        return chunks
+    }
+
+    fun truncateUtf16Be(text: String, maxBytes: Int): ByteArray {
+        val evenMax = maxBytes - (maxBytes % 2)
+        val full = text.toByteArray(Charsets.UTF_16BE)
+        if (full.size <= evenMax) return full
+        return full.copyOf(evenMax)
+    }
 
     /**
      * Gadgetbridge GloryFitSupport.setUserInfo — 19-byte A9 packet.

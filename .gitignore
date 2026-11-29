@@ -11,6 +11,7 @@ captures/
 *.apk
 *.aab
 *.jks
+keystore.properties
 *.keystore
 keystore.properties
 *.hprof

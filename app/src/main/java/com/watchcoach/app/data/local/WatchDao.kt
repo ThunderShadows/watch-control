@@ -34,4 +34,10 @@ interface WatchDao {
 
     @Query("SELECT * FROM sync_meta WHERE id = 0")
     suspend fun meta(): SyncMetaEntity?
+
+    @Query("SELECT COALESCE(SUM(totalSteps), 0) FROM step_hours WHERE epochHourMs >= :fromMs AND epochHourMs < :toMs")
+    suspend fun sumSteps(fromMs: Long, toMs: Long): Long
+
+    @Query("SELECT * FROM hr_samples ORDER BY epochMs DESC LIMIT 1")
+    suspend fun latestHeartRate(): HeartRateEntity?
 }

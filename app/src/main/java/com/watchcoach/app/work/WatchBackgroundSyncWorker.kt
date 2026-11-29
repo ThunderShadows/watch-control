@@ -36,12 +36,13 @@ class WatchBackgroundSyncWorker(
                         (connect.exceptionOrNull()?.message ?: "")
                     app.featureSettings.recordBackgroundSync(false, msg.trim())
                     app.packetLogger.warn("Background sync: $msg")
-                    NotificationHelper.postSyncResult(app, false, msg)
+                    if (features.syncStatusNotifications) NotificationHelper.postSyncResult(app, false, msg)
                     return Result.retry()
                 }
             }
             val snapshot = client.sync()
             app.watchData.persist(snapshot)
+            com.watchcoach.app.widget.WatchWidgets.refresh(app)
             if (app.healthRepository.hasWritePermissions()) {
                 runCatching { app.healthRepository.writeFromWatch(app.watchData.exportForHealthConnect()) }
             }
@@ -49,13 +50,15 @@ class WatchBackgroundSyncWorker(
                 ?: "Steps ${snapshot.hourlySteps.size} records, HR ${snapshot.heartRates.size} samples."
             app.featureSettings.recordBackgroundSync(true, summary)
             if (!client.retainConnection) client.disconnect()
-            NotificationHelper.postSyncResult(app, true, summary)
+            if (features.syncStatusNotifications) NotificationHelper.postSyncResult(app, true, summary)
             Result.success()
         } catch (t: Throwable) {
             val msg = t.message ?: "Background sync failed"
             app.featureSettings.recordBackgroundSync(false, msg)
             app.packetLogger.warn("Background sync failed: $msg")
-            NotificationHelper.postSyncResult(app, false, "$msg — will retry. Force-stop CB SmartFit if it is holding the link.")
+            if (app.featureSettings.current().syncStatusNotifications) {
+                NotificationHelper.postSyncResult(app, false, "$msg — will retry. Force-stop CB SmartFit if it is holding the link.")
+            }
             Result.retry()
         }
     }
